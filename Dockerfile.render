@@ -1,0 +1,18 @@
+FROM node:25-alpine AS build
+WORKDIR /app
+RUN apk add --no-cache python3 gcc g++ make cmake curl patch && npm install -g pnpm
+COPY prepare-source.sh /bootstrap/prepare-source.sh
+COPY patches /bootstrap/patches
+RUN sh /bootstrap/prepare-source.sh /app
+RUN CI=true pnpm install --frozen-lockfile --dangerously-allow-all-builds
+RUN pnpm --filter @your_spotify/server typecheck && pnpm --filter @your_spotify/server build && pnpm --filter @your_spotify/client typecheck && pnpm --filter @your_spotify/client build
+FROM node:25-alpine
+WORKDIR /app
+ENV NODE_ENV=production CLIENT_STATIC_DIR=/app/apps/client/build PORT=10000
+COPY --from=build /app/apps/server/build /app/apps/server/build
+COPY --from=build /app/apps/client/build /app/apps/client/build
+COPY --from=build /app/deploy/render-start.sh /app/render-start.sh
+RUN chown -R node:node /app
+USER node
+EXPOSE 10000
+ENTRYPOINT ["sh", "/app/render-start.sh"]

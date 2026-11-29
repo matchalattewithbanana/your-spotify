@@ -1,0 +1,5 @@
+source/
+.env
+.env.*
+*.zip
+Streaming_History*.json
