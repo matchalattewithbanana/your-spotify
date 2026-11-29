@@ -38,8 +38,8 @@ export async function historySmokeTest(){
     assert(await TrackModel.exists({id:trackId}),"track metadata");
     assert(await AlbumModel.exists({name}),"album metadata");
     assert(await ArtistModel.exists({name}),"artist metadata");
-    const storedUser=await UserModel.findById(user._id).lean();
-    assert(storedUser?.tracks.length===2,"user reference deduplication");
+    const storedUser=await UserModel.findById(user._id).select('+tracks').lean();
+    assert(storedUser?.tracks?.length===2,"user reference deduplication");
     await again.cleanup(refs);
     refs=[];
     logger.info("HISTORY_SMOKE_TEST PASSED: durable upload, offline ingestion, actual duration, zero-duration skip, replay, checkpoint, metadata and user links");
