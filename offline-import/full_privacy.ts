@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFile, unlink } from "node:fs/promises";
 import { Types } from "mongoose";
-import { z } from "zod";
+import { historySchema as schema, historyCount, readHistoryFile, removeHistoryFiles, type HistoryEntry as Entry } from "./durableHistory";
 import { storeFirstListenedAtIfLess } from "../../database";
 import { AlbumModel, ArtistModel, InfosModel, TrackModel, UserModel } from "../../database/Models";
 import { setImporterStateCurrent } from "../../database/queries/importer";
@@ -15,14 +14,6 @@ import { longWriteDbLock } from "../lock";
 import { logger } from "../logger";
 import { FullPrivacyImporterState, HistoryImporter } from "./types";
 
-const schema = z.array(z.object({
-  ts: z.string(), ms_played: z.number(),
-  spotify_track_uri: z.string().nullable(),
-  master_metadata_track_name: z.string().nullable(),
-  master_metadata_album_artist_name: z.string().nullable(),
-  master_metadata_album_album_name: z.string().nullable().optional(),
-}));
-type Entry = z.infer<typeof schema>[number];
 export type FullPrivacyItem = Entry;
 const BATCH_SIZE = 250;
 const label = (value: string | null | undefined) => value?.normalize("NFC").trim() || "";
@@ -32,6 +23,8 @@ type Play = Omit<Infos, "owner">;
 
 export class FullPrivacyImporter implements HistoryImporter<"full-privacy"> {
   private elements: Entry[] = [];
+  private paths: {ref:string;count:number}[] = [];
+  private total=0;
   private currentItem = 0;
   private readonly userId: Types.ObjectId;
   private readonly blacklisted: Set<string>;
@@ -44,17 +37,23 @@ export class FullPrivacyImporter implements HistoryImporter<"full-privacy"> {
     const parsed = schema.safeParse(content);
     if (!parsed.success) { logger.error("Invalid extended history export", parsed.error.issues); return null; }
     this.elements = parsed.data;
+    this.paths=[];
+    this.total=parsed.data.length;
     return this.elements;
   };
   init = async (state: FullPrivacyImporterState | null, paths: string[]) => {
     try {
       this.currentItem = state?.current ?? 0;
-      this.elements = [];
-      for (const path of paths) {
-        const data = schema.parse(JSON.parse(await readFile(path, "utf8")));
-        for (const entry of data) this.elements.push(entry);
+      this.elements=[];
+      this.paths=[];
+      this.total=0;
+      for(const ref of paths){
+        const count=await historyCount(ref,this.userId.toString());
+        this.paths.push({ref,count});
+        this.total+=count;
       }
-      return { total: this.elements.length };
+      if(this.currentItem>this.total) throw new Error("Invalid import checkpoint");
+      return {total:this.total};
     } catch (error) { logger.error(error); return null; }
   };
   private async ingest(entries: Entry[]) {
@@ -113,16 +112,22 @@ export class FullPrivacyImporter implements HistoryImporter<"full-privacy"> {
     } finally { longWriteDbLock.unlock(); }
   }
   run = async (id: string) => {
-    for (let start=this.currentItem; start<this.elements.length; start+=BATCH_SIZE) {
-      const end=Math.min(start+BATCH_SIZE,this.elements.length);
-      await this.ingest(this.elements.slice(start,end));
-      await setImporterStateCurrent(id,end);
-      this.currentItem=end;
-      logger.info("Offline import checkpoint "+end+"/"+this.elements.length);
+    let offset=0;
+    const files=this.paths.length?this.paths:[{ref:"",count:this.elements.length}];
+    for(const file of files){
+      if(this.currentItem>=offset+file.count){offset+=file.count;continue;}
+      const entries=file.ref?await readHistoryFile(file.ref,this.userId.toString()):this.elements;
+      if(entries.length!==file.count) throw new Error("History upload length changed");
+      for(let start=Math.max(0,this.currentItem-offset);start<entries.length;start+=BATCH_SIZE){
+        const end=Math.min(start+BATCH_SIZE,entries.length);
+        await this.ingest(entries.slice(start,end));
+        await setImporterStateCurrent(id,offset+end);
+        this.currentItem=offset+end;
+        logger.info("Offline import checkpoint "+this.currentItem+"/"+this.total);
+      }
+      offset+=file.count;
     }
     return true;
   };
-  cleanup = async (paths: string[]) => {
-    await Promise.all(paths.map(path=>unlink(path).catch(error=>{if(error.code!=="ENOENT") throw error;})));
-  };
+  cleanup = async (paths:string[]) => removeHistoryFiles(paths,this.userId.toString());
 }

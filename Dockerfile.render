@@ -4,7 +4,7 @@ RUN apk add --no-cache python3 gcc g++ make cmake curl patch && npm install -g p
 COPY prepare-source.sh /bootstrap/prepare-source.sh
 COPY patches /bootstrap/patches
 COPY offline-import /bootstrap/offline-import
-RUN sh /bootstrap/prepare-source.sh /app && cp /bootstrap/offline-import/full_privacy.ts /app/apps/server/src/tools/importers/full_privacy.ts && cp /bootstrap/offline-import/metadataEnrichment.ts /app/apps/server/src/spotify/metadataEnrichment.ts && node /bootstrap/offline-import/apply.mjs /app
+RUN sh /bootstrap/prepare-source.sh /app && cp /bootstrap/offline-import/full_privacy.ts /app/apps/server/src/tools/importers/full_privacy.ts && cp /bootstrap/offline-import/metadataEnrichment.ts /app/apps/server/src/spotify/metadataEnrichment.ts && cp /bootstrap/offline-import/durableHistory.ts /app/apps/server/src/tools/importers/durableHistory.ts && node /bootstrap/offline-import/apply.mjs /app
 RUN CI=true pnpm install --frozen-lockfile --dangerously-allow-all-builds
 RUN pnpm --filter @your_spotify/server typecheck && pnpm --filter @your_spotify/server build && pnpm --filter @your_spotify/client typecheck && pnpm --filter @your_spotify/client build
 FROM node:25-alpine
