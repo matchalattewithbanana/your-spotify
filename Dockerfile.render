@@ -4,12 +4,12 @@ RUN apk add --no-cache python3 gcc g++ make cmake curl patch && npm install -g p
 COPY prepare-source.sh /bootstrap/prepare-source.sh
 COPY patches /bootstrap/patches
 COPY offline-import /bootstrap/offline-import
-RUN sh /bootstrap/prepare-source.sh /app && cp /bootstrap/offline-import/full_privacy.ts /app/apps/server/src/tools/importers/full_privacy.ts && node /bootstrap/offline-import/apply.mjs /app
+RUN sh /bootstrap/prepare-source.sh /app && cp /bootstrap/offline-import/full_privacy.ts /app/apps/server/src/tools/importers/full_privacy.ts && cp /bootstrap/offline-import/metadataEnrichment.ts /app/apps/server/src/spotify/metadataEnrichment.ts && node /bootstrap/offline-import/apply.mjs /app
 RUN CI=true pnpm install --frozen-lockfile --dangerously-allow-all-builds
 RUN pnpm --filter @your_spotify/server typecheck && pnpm --filter @your_spotify/server build && pnpm --filter @your_spotify/client typecheck && pnpm --filter @your_spotify/client build
 FROM node:25-alpine
 WORKDIR /app
-ENV NODE_ENV=production CLIENT_STATIC_DIR=/app/apps/client/build PORT=10000
+ENV NODE_ENV=production CLIENT_STATIC_DIR=/app/apps/client/build PORT=10000 METADATA_ENRICHMENT=1
 COPY --from=build /app/apps/server/build /app/apps/server/build
 COPY --from=build /app/apps/client/build /app/apps/client/build
 COPY --from=build /app/deploy/render-start.sh /app/render-start.sh

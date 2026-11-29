@@ -1,0 +1,5 @@
+# Gradual enrichment
+
+The extended-history importer remains offline. After it finishes, a single background worker looks up provisional albums in MusicBrainz at no more than one request every 1.5 seconds. Only a unique exact title and single artist-credit match with a high search score is accepted; uncertain matches remain provisional. It persists provider IDs, first release dates and album type; existing canonical data is preserved. Retry state is persisted on each album, with exponential backoff and Retry-After support. Only album and artist names are sent to MusicBrainz, never listening timestamps, credentials or account IDs. Set METADATA_ENRICHMENT=0 to disable the worker.
+
+Live tracking can reconcile a provisional track when the identical Spotify track ID is observed with canonical album/artist metadata. It preserves historical durations and updates history references before replacing track metadata. Provisional album/artist documents are retained; automatic cross-provider identity merging, blacklist alias migration, artwork, genre enrichment, ListenBrainz and durable upload storage are not yet implemented. Test in preview before migrating.
